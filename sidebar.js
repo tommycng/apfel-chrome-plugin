@@ -5,11 +5,14 @@ if (window.pdfjsLib) {
 const APFEL_API_URL = "http://localhost:11434/v1/chat/completions";
 const APFEL_MODEL = "apple-foundationmodel";
 const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
+const GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_LLM_SETTINGS = {
   provider: "apfel",
   openaiApiKey: "",
   openaiModel: "gpt-4.1-mini",
+  geminiApiKey: "",
+  geminiModel: "gemini-2.5-flash",
   openrouterApiKey: "",
   openrouterModel: "",
   ollamaHost: "",
@@ -17,6 +20,7 @@ const DEFAULT_LLM_SETTINGS = {
 };
 const DEFAULT_CHUNK_CFG = { latin: 10000, cjk: 2000, group: 3 };
 const OPENAI_CONTEXT_TOKENS = 128000;
+const GEMINI_CONTEXT_TOKENS = 1048576;
 const chunkCfg = { ...DEFAULT_CHUNK_CFG };
 
 const TEMPLATES = {
@@ -458,6 +462,9 @@ const providerSelect = $("provider-select");
 const openaiSettings = $("openai-settings");
 const openaiApiKey = $("openai-api-key");
 const openaiModel = $("openai-model");
+const geminiSettings = $("gemini-settings");
+const geminiApiKey = $("gemini-api-key");
+const geminiModel = $("gemini-model");
 const ollamaSettings = $("ollama-settings");
 const ollamaHost = $("ollama-host");
 const ollamaModel = $("ollama-model");
@@ -470,6 +477,7 @@ const settingsStatus = $("settings-status");
 
 function updateProviderFields() {
   openaiSettings.classList.toggle("hidden", providerSelect.value !== "openai");
+  geminiSettings.classList.toggle("hidden", providerSelect.value !== "gemini");
   ollamaSettings.classList.toggle("hidden", providerSelect.value !== "ollama");
   openrouterSettings.classList.toggle("hidden", providerSelect.value !== "openrouter");
 }
@@ -526,6 +534,11 @@ async function loadLlmSettings() {
     openaiModel.add(new Option(`${llmSettings.openaiModel} (saved)`, llmSettings.openaiModel));
   }
   openaiModel.value = llmSettings.openaiModel;
+  geminiApiKey.value = llmSettings.geminiApiKey;
+  if (![...geminiModel.options].some((option) => option.value === llmSettings.geminiModel)) {
+    geminiModel.add(new Option(`${llmSettings.geminiModel} (saved)`, llmSettings.geminiModel));
+  }
+  geminiModel.value = llmSettings.geminiModel;
   ollamaHost.value = llmSettings.ollamaHost;
   openrouterModel.value = llmSettings.openrouterModel;
   updateProviderFields();
@@ -626,6 +639,8 @@ settingsSave.addEventListener("click", async () => {
     provider: providerSelect.value,
     openaiApiKey: openaiApiKey.value.trim(),
     openaiModel: openaiModel.value.trim(),
+    geminiApiKey: geminiApiKey.value.trim(),
+    geminiModel: geminiModel.value.trim(),
     openrouterApiKey: openrouterApiKey.value.trim(),
     openrouterModel: openrouterModel.value.trim(),
     ollamaHost: ollamaHost.value.trim(),
@@ -633,6 +648,10 @@ settingsSave.addEventListener("click", async () => {
   };
   if (next.provider === "openai" && (!next.openaiApiKey || !next.openaiModel)) {
     settingsStatus.textContent = "Enter an OpenAI API key and model.";
+    return;
+  }
+  if (next.provider === "gemini" && (!next.geminiApiKey || !next.geminiModel)) {
+    settingsStatus.textContent = "Enter a Gemini API key and model.";
     return;
   }
   if (next.provider === "openrouter" && (!next.openrouterApiKey || !next.openrouterModel)) {
@@ -956,6 +975,13 @@ async function detectContextWindow() {
     chunkCfg.group = 4;
     return;
   }
+  if (llmSettings.provider === "gemini") {
+    const budget = Math.floor(GEMINI_CONTEXT_TOKENS * 0.35);
+    chunkCfg.latin = budget * 4;
+    chunkCfg.cjk = budget;
+    chunkCfg.group = 4;
+    return;
+  }
   if (llmSettings.provider === "openrouter") {
     const base = OPENROUTER_API_URL.replace(/\/v1\/chat\/completions$/, "");
     const model = llmSettings.openrouterModel;
@@ -1044,10 +1070,14 @@ function setStatus(msg, isError) {
 
 async function streamCompletion(messages, onToken) {
   const isOpenAI = llmSettings.provider === "openai";
+  const isGemini = llmSettings.provider === "gemini";
   const isOllama = llmSettings.provider === "ollama";
   const isOpenRouter = llmSettings.provider === "openrouter";
   if (isOpenAI && (!llmSettings.openaiApiKey || !llmSettings.openaiModel)) {
     throw new Error("Open LLM settings and enter an OpenAI API key and model.");
+  }
+  if (isGemini && (!llmSettings.geminiApiKey || !llmSettings.geminiModel)) {
+    throw new Error("Open LLM settings and enter a Gemini API key and model.");
   }
   if (isOllama && (!llmSettings.ollamaHost || !llmSettings.ollamaModel)) {
     throw new Error("Open LLM settings and configure an Ollama host and model.");
@@ -1057,9 +1087,10 @@ async function streamCompletion(messages, onToken) {
   }
   const headers = { "Content-Type": "application/json" };
   if (isOpenAI) headers.Authorization = `Bearer ${llmSettings.openaiApiKey}`;
+  if (isGemini) headers.Authorization = `Bearer ${llmSettings.geminiApiKey}`;
   if (isOpenRouter) headers.Authorization = `Bearer ${llmSettings.openrouterApiKey}`;
   const body = {
-    model: isOpenAI ? llmSettings.openaiModel : isOllama ? llmSettings.ollamaModel : isOpenRouter ? llmSettings.openrouterModel : APFEL_MODEL,
+    model: isOpenAI ? llmSettings.openaiModel : isGemini ? llmSettings.geminiModel : isOllama ? llmSettings.ollamaModel : isOpenRouter ? llmSettings.openrouterModel : APFEL_MODEL,
     stream: true,
     messages
   };
@@ -1067,7 +1098,7 @@ async function streamCompletion(messages, onToken) {
   else if (isOpenRouter) body.temperature = 0.2;
   else if (!isOpenAI) body.temperature = 0.2;
 
-  const apiUrl = isOpenAI ? OPENAI_API_URL : isOllama ? `${llmSettings.ollamaHost}/api/chat` : isOpenRouter ? OPENROUTER_API_URL : APFEL_API_URL;
+  const apiUrl = isOpenAI ? OPENAI_API_URL : isGemini ? GEMINI_API_URL : isOllama ? `${llmSettings.ollamaHost}/api/chat` : isOpenRouter ? OPENROUTER_API_URL : APFEL_API_URL;
   const controller = isOllama ? new AbortController() : null;
   const responseTimeout = controller ? setTimeout(() => controller.abort(), 60000) : null;
   let response;
