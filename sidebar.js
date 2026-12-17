@@ -6,13 +6,14 @@ const APFEL_API_URL = "http://localhost:11434/v1/chat/completions";
 const APFEL_MODEL = "apple-foundationmodel";
 const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
 const GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_LLM_SETTINGS = {
   provider: "apfel",
   openaiApiKey: "",
   openaiModel: "gpt-4.1-mini",
   geminiApiKey: "",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: DEFAULT_GEMINI_MODEL,
   openrouterApiKey: "",
   openrouterModel: "",
   ollamaHost: "",
@@ -528,6 +529,9 @@ async function loadOllamaModels(selectedModel = "") {
 async function loadLlmSettings() {
   const stored = await chrome.storage.local.get("llmSettings");
   llmSettings = { ...DEFAULT_LLM_SETTINGS, ...stored.llmSettings };
+  if (llmSettings.geminiModel === "gemini-2.5-flash") {
+    llmSettings.geminiModel = DEFAULT_GEMINI_MODEL;
+  }
   providerSelect.value = llmSettings.provider;
   openaiApiKey.value = llmSettings.openaiApiKey;
   if (![...openaiModel.options].some((option) => option.value === llmSettings.openaiModel)) {
